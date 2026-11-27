@@ -27,6 +27,7 @@ from app.models.service import Service
 from app.models.settings import BusinessSettings
 from app.models.work_time import WorkTime
 from app.models.blocked_date import BlockedDate
+from app.models.official_holiday_dismissal import OfficialHolidayDismissal  # registered for create_all
 
 # Import routers
 from app.routers.auth import router as auth_router
@@ -226,6 +227,21 @@ DEFAULT_SERVICES = [
     {"name": "CAR WELLNESS", "price": 86, "duration": 120, "description": "Intensive Außen- und Innenreinigung (mit Kofferraum oder Ladefläche). Manuelle Vorreinigung – händische Felgenreinigung – Aktivschaum – Shampoowäsche – Radwäsche – maschinelle Trocknung & zusätzliche manuelle Nachtrocknung – Reinigung von Fußmatten, Innenflächen (nur glatte Flächen) und Armaturen – Saugen von Teppichen, Sitzen, Seitenverkleidungen – Reinigung von Scheiben und Spiegeln – fachgerechte Endkontrolle."},
     {"name": "CAR INTENSE (Innen)", "price": 68, "duration": 90, "description": "Intensive Innenreinigung (mit Kofferraum oder Ladefläche). Reinigung von Fußmatten, Innenflächen (nur glatte Flächen) und Armaturen – Saugen von Teppichen, Sitzen, Seitenverkleidungen – Reinigung von Scheiben und Spiegeln – fachgerechte Endkontrolle."},
 ]
+
+
+@app.on_event("startup")
+def ensure_vienna_public_holidays():
+    """Create this year and next year's statutory Vienna holidays once per process start."""
+    from app.services.holiday_blocks import ensure_official_holidays
+
+    log.info("Startup: ensure Vienna public holidays")
+    db = SessionLocal()
+    try:
+        ensure_official_holidays(db)
+    except Exception as e:
+        log.exception("Vienna holiday sync failed: %s", e)
+    finally:
+        db.close()
 
 
 @app.on_event("startup")

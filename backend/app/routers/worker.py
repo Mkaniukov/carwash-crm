@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query, Body
 from sqlalchemy.orm import Session, joinedload
-from datetime import datetime, timedelta, date
+from datetime import datetime, timedelta
 from pydantic import BaseModel, Field
 from typing import Optional
 
@@ -14,6 +14,7 @@ from app.models.work_time import WorkTime
 from app.services.booking_service import create_booking_logic, raise_if_day_blocked
 from app.services.email_service import send_cancellation_email, send_booking_notifications_to_owner_list
 from app.models.blocked_date import BlockedDate
+from app.services.holiday_blocks import list_blocked_dates, vienna_now, vienna_today
 from app.core.schedule import get_work_hours_for_weekday
 
 
@@ -51,7 +52,16 @@ def create_booking(
         created_by=current_user.id,
     )
     background_tasks.add_task(send_booking_notifications_to_owner_list, booking.id)
-    return booking
+    return {
+        "id": booking.id,
+        "client_name": booking.client_name,
+        "phone": booking.phone,
+        "service_id": booking.service_id,
+        "start_time": booking.start_time,
+        "end_time": booking.end_time,
+        "status": booking.status,
+        "source": booking.source,
+    }
 
 
 # =====================================================
@@ -109,7 +119,7 @@ def _do_cancel_booking(booking_id: int, db: Session, background_tasks: Backgroun
     booking.status = "cancelled"
     db.commit()
     if booking.email and booking.source != BookingSource.worker:
-        background_tasks.add_task(send_cancellation_email, booking)
+        background_tasks.add_task(send_cancellation_email, booking.id)
     return {"message": "Booking canceled"}
 
 
@@ -234,6 +244,8 @@ def reschedule_booking(
 
     service = db.query(Service).filter(Service.id == booking.service_id).first()
     settings = db.query(BusinessSettings).first()
+    if not service or not settings:
+        raise HTTPException(status_code=400, detail="Service or settings missing")
 
     new_end_time = new_start_time + timedelta(minutes=service.duration)
 
@@ -303,7 +315,7 @@ def work_time_start(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role("worker")),
 ):
-    today = date.today()
+    today = vienna_today()
     existing = (
         db.query(WorkTime)
         .filter(WorkTime.worker_id == current_user.id, WorkTime.date == today, WorkTime.end_time.is_(None))
@@ -311,7 +323,7 @@ def work_time_start(
     )
     if existing:
         raise HTTPException(status_code=400, detail="Shift already started today")
-    wt = WorkTime(worker_id=current_user.id, start_time=datetime.utcnow(), date=today)
+    wt = WorkTime(worker_id=current_user.id, start_time=vienna_now(), date=today)
     db.add(wt)
     db.commit()
     db.refresh(wt)
@@ -324,7 +336,7 @@ def work_time_end(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role("worker")),
 ):
-    today = date.today()
+    today = vienna_today()
     wt = (
         db.query(WorkTime)
         .filter(WorkTime.worker_id == current_user.id, WorkTime.date == today, WorkTime.end_time.is_(None))
@@ -332,7 +344,7 @@ def work_time_end(
     )
     if not wt:
         raise HTTPException(status_code=400, detail="No active shift found for today")
-    end = datetime.utcnow()
+    end = vienna_now()
     wt.end_time = end
     wt.pause_minutes = pause_minutes or 0
     delta = (end - wt.start_time).total_seconds() / 3600 - (wt.pause_minutes / 60)
@@ -452,8 +464,7 @@ def worker_list_blocked_dates(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role("worker")),
 ):
-    rows = db.query(BlockedDate).order_by(BlockedDate.block_date).all()
-    return [_worker_blocked_row_dict(r, db) for r in rows]
+    return list_blocked_dates(db)
 
 
 @router.post("/blocked-dates")

@@ -24,6 +24,8 @@ dist/
 .env.local
 .env.*.local
 
+.vite/
+
 # IDE & OS
 .vscode/
 .idea/

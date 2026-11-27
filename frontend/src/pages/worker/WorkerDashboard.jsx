@@ -6,7 +6,7 @@ import Layout from "../../components/Layout";
 import { Card, Button, Modal, Input } from "../../components/ui";
 import { workerApi, publicApi } from "../../lib/api";
 import { getErrorMessage } from "../../utils/error";
-import { toLocalISOString } from "../../utils/date";
+import { blocksForDay, toLocalISOString } from "../../utils/date";
 import { useAvailableSlots } from "../../hooks/useAvailableSlots";
 import { useAuth } from "../../context/AuthContext";
 
@@ -286,14 +286,11 @@ export default function WorkerDashboard() {
               <h3 className={`schedule-day__title ${isToday(day) ? "schedule-day__title--today" : ""}`}>
                 {format(day, "EEEE, d.", { locale: de })}
               </h3>
-              {(() => {
-                const dayKey = format(day, "yyyy-MM-dd");
-                const dayBlock = blockedList.find((x) => x.block_date === dayKey);
-                if (!dayBlock) return null;
+              {blocksForDay(blockedList, format(day, "yyyy-MM-dd")).map((dayBlock) => {
                 const isMine =
                   dayBlock.kind === "worker_block" && user?.username && dayBlock.creator_username === user.username;
                 return (
-                  <div className="schedule-day__blocked-banner" style={{ marginBottom: "0.75rem", fontSize: "0.875rem" }}>
+                  <div key={dayBlock.id} className="schedule-day__blocked-banner" style={{ marginBottom: "0.75rem", fontSize: "0.875rem" }}>
                     <strong>Ganzer Tag gesperrt</strong>
                     {dayBlock.kind === "holiday" && " (Feiertag)"}
                     {dayBlock.kind === "worker_block" && dayBlock.creator_username && ` (${dayBlock.creator_username})`}
@@ -305,7 +302,7 @@ export default function WorkerDashboard() {
                     )}
                   </div>
                 );
-              })()}
+              })}
               <div className="schedule-day__list">
                 {(() => {
                   const dayData = bookingsByDay[format(day, "yyyy-MM-dd")] || { booked: [], completed: [] };

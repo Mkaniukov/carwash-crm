@@ -12,8 +12,13 @@ _MAX_PER_WINDOW = 20
 def get_client_ip(request: Request) -> str:
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host or "unknown"
+        parts = [part.strip() for part in forwarded.split(",") if part.strip()]
+        # The proxy appends the real client. The first value is spoofable.
+        if parts:
+            return parts[-1]
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
 
 
 def check_booking_rate_limit(request: Request) -> None:

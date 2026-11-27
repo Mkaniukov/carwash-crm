@@ -49,24 +49,57 @@ def send_email(to_email: str, subject: str, body: str):
         log.exception("E-Mail-Versand fehlgeschlagen: %s", e)
 
 
-def send_booking_confirmation(booking):
-    if not booking.email:
+def _load_booking(booking_id: int):
+    """Background tasks run after the request session is closed, so reload here."""
+    from app.db.session import SessionLocal
+    from app.models.booking import Booking
+    from sqlalchemy.orm import joinedload
+
+    db = SessionLocal()
+    try:
+        booking = (
+            db.query(Booking)
+            .options(joinedload(Booking.service))
+            .filter(Booking.id == booking_id)
+            .first()
+        )
+        if not booking:
+            return None
+        # Touch fields the message needs while the session is open.
+        service_name = booking.service.name if booking.service else "—"
+        return {
+            "email": booking.email,
+            "client_name": booking.client_name,
+            "phone": booking.phone,
+            "service_name": service_name,
+            "service_price": booking.service_price,
+            "start_time": booking.start_time,
+            "cancel_token": booking.cancel_token,
+            "source": booking.source,
+        }
+    finally:
+        db.close()
+
+
+def send_booking_confirmation(booking_id: int):
+    booking = _load_booking(booking_id)
+    if not booking or not booking["email"]:
         return
 
-    cancel_link = f"{FRONTEND_URL.rstrip('/')}/cancel/{booking.cancel_token}"
+    cancel_link = f"{FRONTEND_URL.rstrip('/')}/cancel/{booking['cancel_token']}"
 
-    formatted_date = booking.start_time.strftime("%d.%m.%Y")
-    formatted_time = booking.start_time.strftime("%H:%M")
+    formatted_date = booking["start_time"].strftime("%d.%m.%Y")
+    formatted_time = booking["start_time"].strftime("%H:%M")
 
     body = f"""
-Sehr geehrte/r {booking.client_name},
+Sehr geehrte/r {booking["client_name"]},
 
 vielen Dank für Ihre Buchung.
 
 Ihre Reservierung wurde erfolgreich bestätigt.
 
-Dienstleistung: {booking.service.name}
-Preis: €{booking.service_price}
+Dienstleistung: {booking["service_name"]}
+Preis: €{booking["service_price"]}
 Datum: {formatted_date}
 Uhrzeit: {formatted_time}
 
@@ -80,18 +113,19 @@ Mit freundlichen Grüßen
 Ihr Team
 """
 
-    send_email(booking.email, "Buchungsbestätigung", body)
+    send_email(booking["email"], "Buchungsbestätigung", body)
 
 
-def send_cancellation_email(booking):
-    if not booking.email:
+def send_cancellation_email(booking_id: int):
+    booking = _load_booking(booking_id)
+    if not booking or not booking["email"]:
         return
 
-    formatted_date = booking.start_time.strftime("%d.%m.%Y")
-    formatted_time = booking.start_time.strftime("%H:%M")
+    formatted_date = booking["start_time"].strftime("%d.%m.%Y")
+    formatted_time = booking["start_time"].strftime("%H:%M")
 
     body = f"""
-Sehr geehrte/r {booking.client_name},
+Sehr geehrte/r {booking["client_name"]},
 
 Ihr Termin am {formatted_date} um {formatted_time} wurde storniert.
 
@@ -101,7 +135,7 @@ Mit freundlichen Grüßen
 Ihr Team
 """
 
-    send_email(booking.email, "Termin storniert", body)
+    send_email(booking["email"], "Termin storniert", body)
 
 
 def _booking_info_body(booking):

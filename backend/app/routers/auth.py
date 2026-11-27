@@ -14,7 +14,11 @@ def login(
 ):
     user = db.query(User).filter(User.username == form_data.username).first()
 
-    if not user or not verify_password(form_data.password, user.password_hash):
+    if (
+        not user
+        or user.is_active is False
+        or not verify_password(form_data.password, user.password_hash)
+    ):
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     token = create_access_token({

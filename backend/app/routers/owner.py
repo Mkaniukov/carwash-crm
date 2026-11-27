@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Body, Query, BackgroundTa
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from datetime import datetime, time, timedelta
 from pydantic import BaseModel, Field
 from typing import Optional
@@ -19,6 +20,13 @@ from app.models.work_time import WorkTime
 from app.models.blocked_date import BlockedDate
 from app.services.email_service import send_cancellation_email, send_booking_notifications_to_owner_list
 from app.services.booking_service import raise_if_day_blocked
+from app.services.holiday_blocks import (
+    clear_official_dismissal,
+    date_from_virtual_holiday_id,
+    dismiss_official_holiday,
+    list_blocked_dates,
+)
+from app.services.vienna_holidays import vienna_holiday_name
 from app.core.schedule import get_work_hours_for_weekday
 
 router = APIRouter(prefix="/owner", tags=["owner"])
@@ -169,8 +177,12 @@ def delete_worker(
     worker = db.query(User).filter(User.id == worker_id, User.role == "worker").first()
     if not worker:
         raise HTTPException(status_code=404, detail="Worker not found")
-    db.delete(worker)
-    db.commit()
+    try:
+        db.delete(worker)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Worker still has bookings or time records")
     return {"message": "Worker deleted"}
 
 
@@ -243,8 +255,12 @@ def delete_service(
     service = db.query(Service).filter(Service.id == service_id).first()
     if not service:
         raise HTTPException(status_code=404, detail="Service not found")
-    db.delete(service)
-    db.commit()
+    try:
+        db.delete(service)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Service is used by bookings")
     return {"message": "Service deleted"}
 
 
@@ -309,7 +325,7 @@ def owner_cancel_booking(
     booking.status = "cancelled"
     db.commit()
     if booking.email and booking.source != BookingSource.worker:
-        background_tasks.add_task(send_cancellation_email, booking)
+        background_tasks.add_task(send_cancellation_email, booking.id)
     return {"message": "Booking canceled"}
 
 
@@ -335,6 +351,8 @@ def owner_reschedule_booking(
     raise_if_day_blocked(db, start_time)
     service = db.query(Service).filter(Service.id == booking.service_id).first()
     settings = db.query(BusinessSettings).first()
+    if not service or not settings:
+        raise HTTPException(status_code=400, detail="Service or settings missing")
     end_time = start_time + timedelta(minutes=service.duration)
     weekday = start_time.weekday()
     day_hours = get_work_hours_for_weekday(settings, weekday)
@@ -390,8 +408,7 @@ def owner_list_blocked_dates(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role("owner")),
 ):
-    rows = db.query(BlockedDate).order_by(BlockedDate.block_date).all()
-    return [_blocked_date_row_dict(r, db) for r in rows]
+    return list_blocked_dates(db, sync=True)
 
 
 @router.post("/blocked-dates")
@@ -406,7 +423,9 @@ def owner_add_blocked_date(
         raise HTTPException(status_code=400, detail="Invalid date format")
     if db.query(BlockedDate).filter(BlockedDate.block_date == d).first():
         raise HTTPException(status_code=400, detail="This date is already blocked")
-    row = BlockedDate(block_date=d, note=(body.note or "").strip() or None, kind="holiday", created_by=None)
+    clear_official_dismissal(db, d)
+    note = (body.note or "").strip() or vienna_holiday_name(d)
+    row = BlockedDate(block_date=d, note=note or None, kind="holiday", created_by=None)
     db.add(row)
     db.commit()
     db.refresh(row)
@@ -419,9 +438,16 @@ def owner_delete_blocked_date(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role("owner")),
 ):
+    virtual_day = date_from_virtual_holiday_id(row_id)
+    if virtual_day is not None:
+        dismiss_official_holiday(db, virtual_day)
+        db.commit()
+        return {"message": "Deleted"}
     row = db.query(BlockedDate).filter(BlockedDate.id == row_id).first()
     if not row:
         raise HTTPException(status_code=404, detail="Not found")
+    if row.kind == "holiday":
+        dismiss_official_holiday(db, row.block_date)
     db.delete(row)
     db.commit()
     return {"message": "Deleted"}

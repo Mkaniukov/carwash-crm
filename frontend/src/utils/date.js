@@ -1,6 +1,7 @@
 import {
   format,
   addMinutes,
+  addDays,
   startOfDay,
   isSameDay,
   isToday,
@@ -136,12 +137,75 @@ export function getDayHours(settings, date) {
   return { start, end };
 }
 
+/** Same Gregorian Easter as backend/app/services/vienna_holidays.py. */
+function easterSunday(year) {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(year, month - 1, day);
+}
+
+const VIENNA_FIXED_HOLIDAYS = [
+  [1, 1, "Neujahr"],
+  [1, 6, "Heilige Drei Könige"],
+  [5, 1, "Staatsfeiertag"],
+  [8, 15, "Mariä Himmelfahrt"],
+  [10, 26, "Nationalfeiertag"],
+  [11, 1, "Allerheiligen"],
+  [12, 8, "Mariä Empfängnis"],
+  [12, 25, "Christtag"],
+  [12, 26, "Stefanitag"],
+];
+
+export function viennaHolidayName(date) {
+  const d = typeof date === "string" ? parseISO(date) : date;
+  const year = d.getFullYear();
+  const month = d.getMonth() + 1;
+  const day = d.getDate();
+  for (const [m, dd, name] of VIENNA_FIXED_HOLIDAYS) {
+    if (month === m && day === dd) return name;
+  }
+  const easter = easterSunday(year);
+  const movable = [
+    [addDays(easter, 1), "Ostermontag"],
+    [addDays(easter, 39), "Christi Himmelfahrt"],
+    [addDays(easter, 50), "Pfingstmontag"],
+    [addDays(easter, 60), "Fronleichnam"],
+  ];
+  for (const [holiday, name] of movable) {
+    if (holiday.getFullYear() === year && holiday.getMonth() + 1 === month && holiday.getDate() === day) {
+      return name;
+    }
+  }
+  return null;
+}
+
+export function blocksForDay(list, dayKey) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((row) => row.block_date === dayKey)
+    .sort((a, b) => Number((a.kind || "holiday") !== "holiday") - Number((b.kind || "holiday") !== "holiday"));
+}
+
 export function isWorkingDay(date, settings) {
   if (!settings) return true;
   const d = typeof date === "string" ? parseISO(date) : date;
   const dateStr = format(d, "yyyy-MM-dd");
   const blocked = settings.blocked_dates ?? [];
   if (Array.isArray(blocked) && blocked.includes(dateStr)) return false;
+  const dismissed = settings.dismissed_official_dates ?? [];
+  if (!(Array.isArray(dismissed) && dismissed.includes(dateStr)) && viennaHolidayName(d)) return false;
   const hpd = settings.hours_per_day;
   if (hpd && typeof hpd === "object" && Object.keys(hpd).length > 0) {
     const backendDay = getBackendWeekday(date);

@@ -79,6 +79,12 @@ export default function Settings() {
       .catch(() => setBlockedList([]));
   };
 
+  const holidayList = blockedList.filter((row) => {
+    if ((row.kind || "holiday") !== "holiday") return false;
+    const year = Number(String(row.block_date || "").slice(0, 4));
+    return year >= new Date().getFullYear();
+  });
+
   useEffect(() => {
     setLoading(true);
     Promise.all([
@@ -286,7 +292,7 @@ export default function Settings() {
       <Card className="settings-form__card">
         <h3 className="settings-form__section">Geschlossene Tage (Feiertage)</h3>
         <p className="settings-form__hint">
-          An diesen Tagen sind keine Online-Buchungen und keine Termine möglich. Mitarbeiter können zusätzlich selbst ganze Tage sperren (werden hier mit angezeigt).
+          Gesetzliche Feiertage in Wien werden für dieses und das nächste Jahr automatisch eingetragen, jeweils mit Namen, und im Folgejahr erneut angelegt. An diesen Tagen gibt es keine Online-Buchungen. Eine Tagessperre eines Mitarbeiters bleibt im Kalender und erscheint hier nicht.
         </p>
         <form onSubmit={addHolidayDay} className="settings-form">
           <div className="settings-form__row" style={{ alignItems: "flex-end", gap: "0.5rem", flexWrap: "wrap" }}>
@@ -306,9 +312,9 @@ export default function Settings() {
             <Button type="submit">Hinzufügen</Button>
           </div>
         </form>
-        {blockedList.length > 0 && (
+        {holidayList.length > 0 && (
           <ul style={{ listStyle: "none", padding: 0, margin: "1rem 0 0" }}>
-            {[...blockedList]
+            {[...holidayList]
               .sort((a, b) => (a.block_date || "").localeCompare(b.block_date || ""))
               .map((row) => (
                 <li
@@ -317,8 +323,7 @@ export default function Settings() {
                 >
                   <span style={{ flex: 1 }}>
                     {format(parseISO(row.block_date), "EEEE, d. MMM yyyy", { locale: de })}
-                    {row.kind === "holiday" && " · Feiertag"}
-                    {row.kind === "worker_block" && row.creator_username && ` · Mitarbeiter: ${row.creator_username}`}
+                    {" · Feiertag"}
                     {row.note && ` — ${row.note}`}
                   </span>
                   <Button type="button" variant="secondary" onClick={() => removeBlocked(row.id)}>

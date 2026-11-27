@@ -52,7 +52,7 @@ def get_current_user(
         raise HTTPException(status_code=401, detail="Invalid token")
 
     user = db.query(User).filter(User.id == user_id).first()
-    if not user:
+    if not user or user.is_active is False:
         raise HTTPException(status_code=401, detail="User not found")
 
     return user

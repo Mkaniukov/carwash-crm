@@ -74,7 +74,7 @@ def create_public_booking(
     )
 
     # 📩 Email async
-    background_tasks.add_task(send_booking_confirmation, booking)
+    background_tasks.add_task(send_booking_confirmation, booking.id)
     background_tasks.add_task(send_booking_notifications_to_owner_list, booking.id)
 
     return {
@@ -125,7 +125,7 @@ def cancel_by_token(
     booking.status = "cancelled"
     db.commit()
 
-    background_tasks.add_task(send_cancellation_email, booking)
+    background_tasks.add_task(send_cancellation_email, booking.id)
     background_tasks.add_task(send_cancellation_notifications_to_owner_list, booking.id)
 
     return {"message": "Booking canceled"}
@@ -175,10 +175,9 @@ def public_bookings_by_date(
 @router.get("/settings")
 def get_public_settings(db: Session = Depends(get_db)):
     import json
-    from app.models.blocked_date import BlockedDate
+    from app.services.holiday_blocks import calendar_blocked_dates
 
-    blocked_rows = db.query(BlockedDate.block_date).order_by(BlockedDate.block_date).all()
-    blocked_dates = [r[0].isoformat() for r in blocked_rows]
+    blocked_dates, dismissed_official_dates = calendar_blocked_dates(db)
 
     settings = db.query(BusinessSettings).first()
 
@@ -189,6 +188,7 @@ def get_public_settings(db: Session = Depends(get_db)):
             "working_days": "0,1,2,3,4",
             "hours_per_day": {},
             "blocked_dates": blocked_dates,
+            "dismissed_official_dates": dismissed_official_dates,
         }
 
     out = {
@@ -196,6 +196,7 @@ def get_public_settings(db: Session = Depends(get_db)):
         "work_end": settings.work_end.strftime("%H:%M:%S"),
         "working_days": settings.working_days,
         "blocked_dates": blocked_dates,
+        "dismissed_official_dates": dismissed_official_dates,
     }
     raw = getattr(settings, "hours_per_day", None)
     try:

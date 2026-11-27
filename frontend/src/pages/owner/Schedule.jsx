@@ -6,7 +6,7 @@ import Layout from "../../components/Layout";
 import { getErrorMessage } from "../../utils/error";
 import { Card, Button } from "../../components/ui";
 import { ownerApi } from "../../lib/api";
-import { formatDateTime } from "../../utils/date";
+import { blocksForDay } from "../../utils/date";
 
 export default function Schedule() {
   const [bookings, setBookings] = useState([]);
@@ -126,22 +126,17 @@ export default function Schedule() {
               <h3 className={`schedule-day__title ${isToday(day) ? "schedule-day__title--today" : ""}`}>
                 {format(day, "EEEE, d.", { locale: de })}
               </h3>
-              {(() => {
-                const dayKey = format(day, "yyyy-MM-dd");
-                const dayBlock = blockedList.find((x) => x.block_date === dayKey);
-                if (!dayBlock) return null;
-                return (
-                  <div className="schedule-day__blocked-banner" style={{ marginBottom: "0.75rem", fontSize: "0.875rem" }}>
-                    <strong>Ganzer Tag gesperrt</strong>
-                    {dayBlock.kind === "holiday" && " (Feiertag)"}
-                    {dayBlock.kind === "worker_block" && dayBlock.creator_username && ` (${dayBlock.creator_username})`}
-                    {dayBlock.note && ` · ${dayBlock.note}`}
-                    <Button type="button" variant="ghost" size="sm" onClick={() => removeDayBlock(dayBlock.id)} style={{ marginLeft: "0.5rem" }}>
-                      Entfernen
-                    </Button>
-                  </div>
-                );
-              })()}
+              {blocksForDay(blockedList, format(day, "yyyy-MM-dd")).map((dayBlock) => (
+                <div key={dayBlock.id} className="schedule-day__blocked-banner" style={{ marginBottom: "0.75rem", fontSize: "0.875rem" }}>
+                  <strong>Ganzer Tag gesperrt</strong>
+                  {dayBlock.kind === "holiday" && " (Feiertag)"}
+                  {dayBlock.kind === "worker_block" && dayBlock.creator_username && ` (${dayBlock.creator_username})`}
+                  {dayBlock.note && ` · ${dayBlock.note}`}
+                  <Button type="button" variant="ghost" size="sm" onClick={() => removeDayBlock(dayBlock.id)} style={{ marginLeft: "0.5rem" }}>
+                    Entfernen
+                  </Button>
+                </div>
+              ))}
               <div className="schedule-day__list">
                 {(bookingsByDay[format(day, "yyyy-MM-dd")] || []).length === 0 ? (
                   <p className="schedule-day__empty">Keine Termine</p>
